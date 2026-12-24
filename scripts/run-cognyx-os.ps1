@@ -29,7 +29,7 @@ if (-not (Test-Path $DataImg)) {
 }
 
 if (-not $NoBuild) {
-    Write-Host "[1/2] Building Cognyx OS v0.3.0 bare-metal kernel (x86_64-unknown-none)..." -ForegroundColor Cyan
+    Write-Host "[1/2] Building Cognyx OS v0.4.0 bare-metal kernel (x86_64-unknown-none)..." -ForegroundColor Cyan
     Push-Location $KernelDir
     try {
         cargo build --release
@@ -86,5 +86,5 @@ if ($SerialLog -ne "") {
 }
 
 $ModeLabel = if ($Uefi) { "UEFI" } else { "BIOS" }
-Write-Host "Launching Cognyx OS v0.3.0 in QEMU ($ModeLabel, RAM=$Memory, DataDisk=cognyx-data.img)..." -ForegroundColor Green
+Write-Host "Launching Cognyx OS v0.4.0 in QEMU ($ModeLabel, RAM=$Memory, DataDisk=cognyx-data.img)..." -ForegroundColor Green
 & $QemuPath @QemuArgs

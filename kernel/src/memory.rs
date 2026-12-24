@@ -9,7 +9,7 @@ use x86_64::structures::paging::{
 use x86_64::{PhysAddr, VirtAddr};
 
 pub const HEAP_START: usize = 0x_4444_4444_0000;
-pub const HEAP_SIZE: usize = 2 * 1024 * 1024; // 2 MiB kernel heap
+pub const HEAP_SIZE: usize = 16 * 1024 * 1024; // 16 MiB kernel heap (double-buffered compositor + wallpaper)
 const MMIO_VIRT_BASE: u64 = 0x_5555_0000_0000;
 
 #[global_allocator]
@@ -63,7 +63,8 @@ pub fn stats() -> MemoryStats {
 
 pub struct BootInfoFrameAllocator {
     memory_regions: &'static MemoryRegions,
-    next: usize,
+    region_idx: usize,
+    next_addr: u64,
 }
 
 impl BootInfoFrameAllocator {
@@ -85,27 +86,34 @@ impl BootInfoFrameAllocator {
 
         Self {
             memory_regions,
-            next: 0,
+            region_idx: 0,
+            next_addr: 0,
         }
-    }
-
-    fn usable_frames(&self) -> impl Iterator<Item = PhysFrame> + '_ {
-        let regions = self.memory_regions.iter();
-        let usable_regions = regions.filter(|r| r.kind == MemoryRegionKind::Usable);
-        let addr_ranges = usable_regions.map(|r| r.start..r.end);
-        let frame_addresses = addr_ranges.flat_map(|r| r.step_by(4096));
-        frame_addresses.map(|addr| PhysFrame::containing_address(PhysAddr::new(addr)))
     }
 }
 
 unsafe impl FrameAllocator<Size4KiB> for BootInfoFrameAllocator {
     fn allocate_frame(&mut self) -> Option<PhysFrame> {
-        let frame = self.usable_frames().nth(self.next);
-        if frame.is_some() {
-            self.next += 1;
-            ALLOCATED_FRAMES.fetch_add(1, Ordering::Relaxed);
+        while self.region_idx < self.memory_regions.len() {
+            let region = &self.memory_regions[self.region_idx];
+            if region.kind != MemoryRegionKind::Usable {
+                self.region_idx += 1;
+                self.next_addr = 0;
+                continue;
+            }
+            if self.next_addr < region.start {
+                self.next_addr = (region.start + 4095) & !4095;
+            }
+            if self.next_addr + 4096 <= region.end {
+                let addr = self.next_addr;
+                self.next_addr += 4096;
+                ALLOCATED_FRAMES.fetch_add(1, Ordering::Relaxed);
+                return Some(PhysFrame::containing_address(PhysAddr::new(addr)));
+            }
+            self.region_idx += 1;
+            self.next_addr = 0;
         }
-        frame
+        None
     }
 }
 

@@ -5,6 +5,7 @@
 extern crate alloc;
 
 mod ata;
+mod compositor;
 mod cpu;
 mod desktop;
 mod diskfs;
@@ -68,7 +69,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial::init();
     serial_println!("");
     serial_println!("============================================================");
-    serial_println!("  COGNYX OS v0.3.0-baremetal (x86_64-unknown-none)");
+    serial_println!("  COGNYX OS v0.4.0-baremetal (x86_64-unknown-none)");
     serial_println!("  Booting standalone Unix-inspired Rust kernel...");
     serial_println!("============================================================");
 
@@ -86,7 +87,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 \____/ \____/ \____//_/ |_/   /_/ /_/|_|   \____//____/
 "#;
     fb::print_colored(Color::ACCENT, banner);
-    kprintln!("Cognyx OS v0.3.0-baremetal | Standalone x86_64 Kernel");
+    kprintln!("Cognyx OS v0.4.0-baremetal | Standalone x86_64 Kernel");
 
     if let Some((w, h)) = fb_res {
         dmesg::log("OK", "Framebuffer initialized");
@@ -193,7 +194,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     ));
 
     let header = format!(
-        "COGNYX OS v0.3.0  |  RAM: {} MiB  |  Tasks: {}  |  IP: 10.0.2.15  |  {}",
+        "COGNYX OS v0.4.0  |  RAM: {} MiB  |  Tasks: {}  |  IP: 10.0.2.15  |  {}",
         ram_mib,
         tasks::list().len(),
         rtc::format_time_short()
@@ -201,10 +202,16 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     fb::update_header(&header);
 
     kprintln!("");
-    fb::print_colored(Color::GREEN, "Cognyx OS v0.3.0 ready. ");
-    serial_print!("Cognyx OS v0.3.0 ready. ");
+    fb::print_colored(Color::GREEN, "Cognyx OS v0.4.0 ready. ");
+    serial_print!("Cognyx OS v0.4.0 ready. ");
     kprintln!("Try: ifconfig, ping 10.0.2.2, elf-test, ask <prompt>, desktop, help");
     kprintln!("");
+
+    // Boot directly into the interactive Cognyx OS v0.4.0 Aurora Desktop!
+    // Pressing F1 (or clicking TTY / running 'tty') drops to the classic console below.
+    if fb_res.is_some() {
+        desktop::run_with_splash();
+    }
 
     let mut sh = shell::Shell::new();
     sh.print_prompt();

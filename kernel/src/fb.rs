@@ -51,8 +51,79 @@ impl FramebufferConsole {
             bg: Color::BG,
         };
         console.clear_all();
-        console.draw_header("COGNYX OS v0.3.0  |  x86_64 Kernel  |  Booting...");
+        console.draw_header("COGNYX OS v0.4.0  |  x86_64 Kernel  |  Booting...");
         console
+    }
+
+
+    /// Ultra-fast single-pass blit from a 32-bit 0x00RRGGBB backbuffer to the linear framebuffer.
+    pub fn blit_rgb32(&mut self, pixels: &[u32], width: usize, height: usize) {
+        let copy_w = width.min(self.info.width);
+        let copy_h = height.min(self.info.height);
+        let bpp = self.info.bytes_per_pixel;
+        let stride = self.info.stride;
+
+        if bpp == 4 && matches!(self.info.pixel_format, PixelFormat::Bgr) {
+            // Little-endian u32 0x00RRGGBB has bytes [B, G, R, 0] == PixelFormat::Bgr!
+            if stride == width && copy_w == width {
+                let byte_len = copy_w * copy_h * 4;
+                if byte_len <= self.buffer.len() && copy_w * copy_h <= pixels.len() {
+                    let src_bytes = unsafe {
+                        core::slice::from_raw_parts(pixels.as_ptr() as *const u8, byte_len)
+                    };
+                    self.buffer[..byte_len].copy_from_slice(src_bytes);
+                    return;
+                }
+            }
+            for y in 0..copy_h {
+                let dst_off = y * stride * 4;
+                let row_bytes = copy_w * 4;
+                let src_start = y * width;
+                if dst_off + row_bytes <= self.buffer.len() && src_start + copy_w <= pixels.len() {
+                    let src_bytes = unsafe {
+                        core::slice::from_raw_parts(
+                            pixels[src_start..].as_ptr() as *const u8,
+                            row_bytes,
+                        )
+                    };
+                    self.buffer[dst_off..dst_off + row_bytes].copy_from_slice(src_bytes);
+                }
+            }
+            return;
+        }
+
+        // Generic fast path for RGB / 3-bpp / U8
+        for y in 0..copy_h {
+            let row_dst = y * stride * bpp;
+            let row_src = y * width;
+            for x in 0..copy_w {
+                let p = pixels[row_src + x];
+                let r = ((p >> 16) & 0xFF) as u8;
+                let g = ((p >> 8) & 0xFF) as u8;
+                let b = (p & 0xFF) as u8;
+                let off = row_dst + x * bpp;
+                if off + bpp <= self.buffer.len() {
+                    match self.info.pixel_format {
+                        PixelFormat::Rgb => {
+                            self.buffer[off] = r;
+                            if bpp >= 2 { self.buffer[off + 1] = g; }
+                            if bpp >= 3 { self.buffer[off + 2] = b; }
+                            if bpp >= 4 { self.buffer[off + 3] = 0; }
+                        }
+                        PixelFormat::Bgr => {
+                            self.buffer[off] = b;
+                            if bpp >= 2 { self.buffer[off + 1] = g; }
+                            if bpp >= 3 { self.buffer[off + 2] = r; }
+                            if bpp >= 4 { self.buffer[off + 3] = 0; }
+                        }
+                        _ => {
+                            let gray = ((r as u16 + g as u16 + b as u16) / 3) as u8;
+                            self.buffer[off] = gray;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     pub fn resolution(&self) -> (usize, usize) {
@@ -266,6 +337,15 @@ pub fn backspace() {
     });
 }
 
+
+
+pub fn blit_rgb32(pixels: &[u32], width: usize, height: usize) {
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        if let Some(ref mut c) = *CONSOLE.lock() {
+            c.blit_rgb32(pixels, width, height);
+        }
+    });
+}
 
 pub fn resolution() -> (usize, usize) {
     x86_64::instructions::interrupts::without_interrupts(|| {
