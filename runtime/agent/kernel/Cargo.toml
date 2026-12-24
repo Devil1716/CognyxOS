@@ -24,6 +24,8 @@ cognyx-windows = { path = "../../windows" }
 cognyx-resources = { path = "../../resources" }
 
 cognyx-agent-core = { path = "../core" }
+cognyx-agent-foundation = { path = "../foundation" }
+cognyx-harness = { path = "../harness" }
 cognyx-intent = { path = "../intent" }
 cognyx-task-manager = { path = "../task_manager" }
 cognyx-planner = { path = "../planner" }
@@ -31,6 +33,10 @@ cognyx-agent-scheduler = { path = "../scheduler" }
 cognyx-gateway = { path = "../gateway" }
 cognyx-agent-memory = { path = "../memory" }
 cognyx-agent-runtime = { path = "../runtime" }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3.12"
 
 [[bin]]
 name = "cognyx-agent-kernel"

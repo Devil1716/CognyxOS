@@ -1,0 +1,9 @@
+# Default Cognyx OS local model configuration.
+# Override per terminal with COGNYX_MODEL_PROVIDER / COGNYX_MODEL_NAME / COGNYX_MODEL_ENDPOINT.
+# Set COGNYX_MODEL_PROVIDER=mock to force the deterministic mock model.
+provider = "ollama"
+endpoint = "http://127.0.0.1:11434"
+model = "qwen3:8b"
+timeout_seconds = 90.0
+temperature = 0.0
+max_tokens = 1024

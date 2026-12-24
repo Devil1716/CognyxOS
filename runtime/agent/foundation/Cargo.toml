@@ -1,0 +1,20 @@
+[package]
+name = "cognyx-agent-foundation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Rust port of PR #3 agents subsystem (lifecycle, planner, executor, memory, tools, orchestrator)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3.12"
+
+[[example]]
+name = "demo"
+path = "examples/demo.rs"

@@ -9,6 +9,7 @@ pub mod model;
 pub mod native;
 pub mod provider;
 pub mod registry;
+pub mod system_info;
 #[cfg(target_os = "windows")]
 pub mod windows_providers;
 
@@ -29,6 +30,7 @@ pub use native::{
 };
 pub use provider::*;
 pub use registry::CapabilityRegistry;
+pub use system_info::NativeSystemProvider;
 #[cfg(target_os = "windows")]
 pub use windows_providers::{
     WindowsKeyboardProvider, WindowsMouseProvider, WindowsScreenCaptureProvider,

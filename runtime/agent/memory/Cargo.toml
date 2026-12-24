@@ -19,3 +19,6 @@ uuid = { workspace = true }
 dashmap = { workspace = true }
 cognyx-proto = { workspace = true }
 cognyx-agent-core = { path = "../core" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

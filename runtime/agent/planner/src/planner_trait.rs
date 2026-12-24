@@ -81,6 +81,7 @@ impl Plan {
                     "process.stop" => Some("process_id"),
                     "terminal.execute" => Some("command"),
                     "filesystem.write" => Some("destination"),
+                    "filesystem.read" => Some("path"),
                     _ => None,
                 },
                 [] => {
@@ -313,6 +314,47 @@ impl PlannerProvider for DeterministicPlannerProvider {
                     .with_parameters(HashMap::from([("command".into(), command)])),
                 );
             }
+            IntentDomain::FileManagement => {
+                let path = intent
+                    .parameters
+                    .get("path")
+                    .or_else(|| intent.parameters.get("destination"))
+                    .cloned()
+                    .unwrap_or_else(|| intent.target_object.clone());
+                let content = intent
+                    .parameters
+                    .get("content")
+                    .cloned()
+                    .unwrap_or_default();
+                steps.push(
+                    Self::step(
+                        "step-1",
+                        format!("Write file {path}"),
+                        "NativeLinux",
+                        "filesystem.write",
+                    )
+                    .with_parameters(HashMap::from([
+                        ("destination".into(), path.clone()),
+                        ("content".into(), content.clone()),
+                    ]))
+                    .with_postconditions(vec!["file written".into()]),
+                );
+                steps.push(
+                    Self::step(
+                        "step-2",
+                        format!("Verify file {path} contents"),
+                        "NativeLinux",
+                        "filesystem.read",
+                    )
+                    .with_depends_on(vec!["step-1".into()])
+                    .with_parameters(HashMap::from([
+                        ("path".into(), path),
+                        ("expected_content".into(), content),
+                    ]))
+                    .with_preconditions(vec!["filesystem.write completed".into()])
+                    .with_postconditions(vec!["readback matches expected content".into()]),
+                );
+            }
             IntentDomain::AppInstallation => {
                 steps.push(
                     Self::step(
@@ -358,6 +400,25 @@ impl PlannerProvider for DeterministicPlannerProvider {
 mod tests {
     use super::*;
     use cognyx_intent::IntentEngine;
+
+    #[tokio::test]
+    async fn file_management_plan_writes_then_reads() {
+        let intent = IntentEngine::default()
+            .parse_prompt("Create a file called hello.txt containing Hello CognyxOS")
+            .await;
+        let plan = DeterministicPlannerProvider
+            .create_plan("task-fs", &intent)
+            .await
+            .unwrap();
+        assert!(plan.validate().is_valid);
+        assert_eq!(
+            plan.steps
+                .iter()
+                .map(|step| step.required_capabilities[0].as_str())
+                .collect::<Vec<_>>(),
+            vec!["filesystem.write", "filesystem.read"]
+        );
+    }
 
     #[tokio::test]
     async fn application_plan_resolves_then_opens_then_types() {

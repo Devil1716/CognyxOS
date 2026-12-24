@@ -1,0 +1,30 @@
+[workspace]
+
+[package]
+name = "cognyx-kernel"
+version = "0.3.0"
+edition = "2021"
+description = "Cognyx OS bare-metal x86_64 kernel"
+
+[[bin]]
+name = "cognyx-kernel"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+bootloader_api = "0.11"
+x86_64 = "0.15"
+pic8259 = "0.11"
+pc-keyboard = "0.7"
+uart_16550 = "0.3"
+linked_list_allocator = "0.10"
+spin = "0.9"
+font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2

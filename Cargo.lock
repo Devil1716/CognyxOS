@@ -718,14 +718,28 @@ name = "cognyx-agent-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "cognyx-capability",
  "cognyx-proto",
  "dashmap 6.2.1",
  "prost",
  "serde",
+ "serde_json",
  "thiserror 1.0.69",
  "tokio",
+ "toml",
  "tonic",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "cognyx-agent-foundation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
  "uuid",
 ]
 
@@ -735,11 +749,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "cognyx-agent-core",
+ "cognyx-agent-foundation",
  "cognyx-agent-memory",
  "cognyx-agent-runtime",
  "cognyx-agent-scheduler",
  "cognyx-execution",
  "cognyx-gateway",
+ "cognyx-harness",
  "cognyx-intent",
  "cognyx-planner",
  "cognyx-proto",
@@ -750,6 +766,8 @@ dependencies = [
  "prost",
  "prost-types",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "tonic",
@@ -915,13 +933,20 @@ dependencies = [
 name = "cognyx-cli"
 version = "0.1.0"
 dependencies = [
+ "cognyx-agent-core",
+ "cognyx-agent-kernel",
  "cognyx-capability",
+ "cognyx-execution",
+ "cognyx-gateway",
  "cognyx-hardening",
+ "cognyx-harness",
  "cognyx-plugin",
  "cognyx-proto",
  "cognyx-sdk",
+ "cognyx-task-manager",
  "prost",
  "serde",
+ "serde_json",
  "thiserror 1.0.69",
  "tokio",
  "tonic",
@@ -955,10 +980,13 @@ dependencies = [
  "cognyx-agent-kernel",
  "cognyx-agent-memory",
  "cognyx-agent-runtime",
+ "cognyx-agent-scheduler",
  "cognyx-capability",
+ "cognyx-environment",
  "cognyx-execution",
  "cognyx-gateway",
  "cognyx-hardening",
+ "cognyx-harness",
  "cognyx-intent",
  "cognyx-planner",
  "cognyx-plugin",
@@ -966,10 +994,33 @@ dependencies = [
  "cognyx-resources",
  "cognyx-service-workspace",
  "cognyx-shell",
+ "cognyx-task-manager",
+ "cognyx-virtualization",
  "cognyx-worker",
  "serde_json",
+ "tempfile",
  "tokio",
  "tonic",
+ "uuid",
+]
+
+[[package]]
+name = "cognyx-environment"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "cognyx-agent-core",
+ "cognyx-capability",
+ "cognyx-gateway",
+ "cognyx-planner",
+ "cognyx-virtualization",
+ "cognyx-windows",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -1035,6 +1086,32 @@ dependencies = [
  "sha2",
  "thiserror 1.0.69",
  "toml",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "cognyx-harness"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "cognyx-agent-core",
+ "cognyx-agent-memory",
+ "cognyx-agent-runtime",
+ "cognyx-agent-scheduler",
+ "cognyx-capability",
+ "cognyx-environment",
+ "cognyx-execution",
+ "cognyx-gateway",
+ "cognyx-planner",
+ "cognyx-resources",
+ "cognyx-task-manager",
+ "dashmap 6.2.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
  "tracing",
  "uuid",
 ]
@@ -1226,6 +1303,7 @@ dependencies = [
 name = "cognyx-service-device"
 version = "0.1.0"
 dependencies = [
+ "cognyx-capability",
  "cognyx-proto",
  "cognyx-sdk",
  "prost",
@@ -1241,10 +1319,12 @@ dependencies = [
 name = "cognyx-service-filesystem"
 version = "0.1.0"
 dependencies = [
+ "cognyx-capability",
  "cognyx-proto",
  "cognyx-sdk",
  "prost",
  "serde",
+ "serde_json",
  "thiserror 1.0.69",
  "tokio",
  "tonic",
@@ -1316,6 +1396,7 @@ dependencies = [
 name = "cognyx-service-network"
 version = "0.1.0"
 dependencies = [
+ "cognyx-capability",
  "cognyx-proto",
  "cognyx-sdk",
  "prost",
@@ -1346,6 +1427,7 @@ dependencies = [
 name = "cognyx-service-process"
 version = "0.1.0"
 dependencies = [
+ "cognyx-capability",
  "cognyx-proto",
  "cognyx-sdk",
  "prost",
@@ -1477,7 +1559,9 @@ dependencies = [
  "async-trait",
  "cognyx-agent-core",
  "cognyx-agent-kernel",
+ "cognyx-capability",
  "cognyx-execution",
+ "cognyx-intent",
  "cognyx-proto",
  "cognyx-service-workspace",
  "cognyx-task-manager",

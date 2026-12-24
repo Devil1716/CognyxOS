@@ -124,6 +124,38 @@ impl AgentTaskManager {
         Ok(task)
     }
 
+    pub fn set_result(&self, task_id: &str, result: String) -> Result<AgentTask, TaskError> {
+        let mut task = self
+            .store
+            .get_task(task_id)
+            .ok_or_else(|| TaskError::NotFound(task_id.to_string()))?;
+        task.result = Some(result);
+        task.updated_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        self.store.save_task(&task);
+        Ok(task)
+    }
+
+    pub fn set_assigned_runtime(
+        &self,
+        task_id: &str,
+        runtime: String,
+    ) -> Result<AgentTask, TaskError> {
+        let mut task = self
+            .store
+            .get_task(task_id)
+            .ok_or_else(|| TaskError::NotFound(task_id.to_string()))?;
+        task.assigned_runtime = Some(runtime);
+        task.updated_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        self.store.save_task(&task);
+        Ok(task)
+    }
+
     pub fn create_checkpoint(
         &self,
         task_id: &str,

@@ -34,6 +34,24 @@ pub fn golden_document_path() -> PathBuf {
         .unwrap_or_else(|| test_workspace().join(GOLDEN_FILENAME))
 }
 
+/// Per-test isolated document: `CognyxOS-Golden-Test-{test_id}.txt`
+pub fn test_document_path(test_id: &str) -> PathBuf {
+    let safe = test_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect::<String>();
+    test_workspace().join(format!("CognyxOS-Golden-Test-{safe}.txt"))
+}
+
+pub fn ensure_test_document(test_id: &str) -> Result<PathBuf, String> {
+    let path = validate_test_document(&test_document_path(test_id))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(&path, b"").map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
 pub fn is_protected_title(title: &str) -> bool {
     let title = title.to_ascii_lowercase();
     let needles = [

@@ -40,6 +40,10 @@ impl<K: KernelClient> CognyxShell<K> {
         }
     }
 
+    pub fn kernel(&self) -> Arc<K> {
+        Arc::clone(&self.kernel)
+    }
+
     pub fn workspace(&self) -> Arc<WorkspaceManager> {
         Arc::clone(&self.workspace)
     }

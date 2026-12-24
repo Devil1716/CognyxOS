@@ -10,8 +10,8 @@ use cognyx_capability::{
 
 use cognyx_capability::{
     CapabilityRequest as UniversalCapabilityRequest, CapabilityStatus, LocalFilesystemProvider,
-    NativeApplicationProvider, NativeProcessProvider, UniversalBrowserProvider,
-    UniversalCapabilityLayer,
+    NativeApplicationProvider, NativeProcessProvider, NativeSystemProvider,
+    UniversalBrowserProvider, UniversalCapabilityLayer,
 };
 use cognyx_execution::{native_host_runtime_id, RuntimeRegistry};
 use cognyx_planner::ExecutionNode;
@@ -146,7 +146,25 @@ impl CapabilityGateway {
         }
     }
 
+    /// Capability registry backing the universal layer (lookup only).
+    pub fn capability_registry(&self) -> Arc<cognyx_capability::CapabilityRegistry> {
+        self.capability_layer.registry()
+    }
+
+    /// Construct a gateway whose scoped filesystem provider uses `fs_root`.
+    /// Used by foundation/harness paths that need an allowed-root sandbox.
+    pub fn with_filesystem_root(
+        registry: Arc<RuntimeRegistry>,
+        fs_root: impl Into<std::path::PathBuf>,
+    ) -> Self {
+        Self::build(registry, fs_root.into())
+    }
+
     pub fn new(registry: Arc<RuntimeRegistry>) -> Self {
+        Self::build(registry, Self::dedicated_fs_root())
+    }
+
+    fn build(registry: Arc<RuntimeRegistry>, fs_root: std::path::PathBuf) -> Self {
         let capability_layer = UniversalCapabilityLayer::default();
         // Runtime identity comes from the native host OS / RuntimeRegistry, never
         // a hardcoded host-linux-1 label on Windows.
@@ -160,7 +178,6 @@ impl CapabilityGateway {
             .cloned()
             .unwrap_or_else(|| host_id.to_string());
 
-        let fs_root = Self::dedicated_fs_root();
         let _ = std::fs::create_dir_all(&fs_root);
 
         // Only providers that perform real operations are registered here.
@@ -177,6 +194,10 @@ impl CapabilityGateway {
         )));
         let _ = capability_layer.register_provider(Arc::new(NativeProcessProvider::new(
             "native-process-provider",
+            runtime_id.clone(),
+        )));
+        let _ = capability_layer.register_provider(Arc::new(NativeSystemProvider::new(
+            "native-system-provider",
             runtime_id.clone(),
         )));
 
@@ -266,6 +287,15 @@ impl CapabilityGateway {
 
         AgentEventPublisher::publish("agent.permission_granted", &req.task_id, &req.capability);
         AgentEventPublisher::publish("agent.capability_requested", &req.task_id, &req.capability);
+
+        if let Some(env_id) = req.constraints.get("environment_id") {
+            info!(
+                environment_id = %env_id,
+                capability = %req.capability,
+                task_id = %req.task_id,
+                "Routing capability through environment scope"
+            );
+        }
 
         // Step 3 & 4: Audit & Resolve Runtime. Never invent sim-backend.
         let resolved_runtime = self
@@ -421,17 +451,25 @@ impl CapabilityGateway {
             "browser.navigate" => inputs.get("url"),
             "process.stop" => inputs.get("process_id"),
             "terminal.execute" => inputs.get("command"),
+            "filesystem.write" | "filesystem.create" => inputs.get("destination"),
+            "filesystem.read" => inputs.get("path"),
             _ => None,
         }
         .cloned()
         .unwrap_or_else(|| node.command.clone());
+        let mut arguments = node.args.clone();
+        if matches!(cap.as_str(), "filesystem.write" | "filesystem.create") {
+            if let Some(content) = inputs.get("content") {
+                arguments = vec![content.clone()];
+            }
+        }
         let req = CapabilityRequest {
             request_id: format!("req-{}", uuid::Uuid::now_v7()),
             task_id: node.task_id.clone(),
             agent_id: "agent-kernel-core".to_string(),
             capability: cap,
             target,
-            arguments: node.args.clone(),
+            arguments,
             constraints: inputs,
             permission_context: PermissionContext {
                 user_id: "user-default".to_string(),
@@ -450,6 +488,9 @@ impl CapabilityGateway {
                     "window.focus".to_string(),
                     "window.close".to_string(),
                     "browser.navigate".to_string(),
+                    "filesystem.read".to_string(),
+                    "filesystem.write".to_string(),
+                    "filesystem.create".to_string(),
                 ]),
                 is_administrator: false,
             },

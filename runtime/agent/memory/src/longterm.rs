@@ -106,6 +106,9 @@ impl LongTermMemory {
             return Err("refusing to store sensitive classification".into());
         }
         let text = text.into();
+        if contains_secret_keyword(&text) {
+            return Err("refusing to store text matching secret keywords".into());
+        }
         let rec = MemoryRecord {
             id: format!("mem-{}", uuid::Uuid::now_v7()),
             kind,
@@ -250,6 +253,20 @@ pub struct Reflection {
     pub failed: Vec<String>,
     pub change: Vec<String>,
     pub do_not_repeat: Vec<String>,
+}
+
+fn contains_secret_keyword(text: &str) -> bool {
+    const BLOCKED: &[&str] = &[
+        "password",
+        "token",
+        "secret",
+        "api_key",
+        "apikey",
+        "credential",
+        "authorization",
+    ];
+    let lower = text.to_ascii_lowercase();
+    BLOCKED.iter().any(|k| lower.contains(k))
 }
 
 impl Reflection {

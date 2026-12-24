@@ -123,6 +123,22 @@ impl IntentProvider for DeterministicIntentProvider {
             });
         }
 
+        if let Some((path, content)) = Self::parse_file_create_intent(&intent.raw_prompt) {
+            parameters.insert("path".into(), path.clone());
+            parameters.insert("content".into(), content.clone());
+            parameters.insert("destination".into(), path.clone());
+            return Ok(ParsedIntent {
+                intent_id,
+                original_prompt: intent.raw_prompt.clone(),
+                domain: IntentDomain::FileManagement,
+                target_object: path,
+                required_capabilities: vec!["filesystem.write".into(), "filesystem.read".into()],
+                constraints: vec![],
+                parameters,
+                confidence: 0.94,
+            });
+        }
+
         if lower.contains("install") {
             let app_name = lower.replace("install", "").trim().to_string();
             parameters.insert("app_name".to_string(), app_name.clone());
@@ -217,6 +233,51 @@ impl IntentProvider for DeterministicIntentProvider {
 }
 
 impl DeterministicIntentProvider {
+    /// Parses prompts like `Create a file called hello.txt containing Hello`.
+    pub fn parse_file_create_intent(prompt: &str) -> Option<(String, String)> {
+        let trimmed = prompt.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let lower = trimmed.to_lowercase();
+        if lower == "foundation"
+            || lower == "foundation demo"
+            || lower == "run foundation"
+            || lower == "demo foundation"
+            || lower.contains("foundation demo")
+        {
+            return Some((
+                "CognyxOS-Foundation-Demo.txt".into(),
+                "Hello CognyxOS — agent foundation".into(),
+            ));
+        }
+
+        let called = lower.find("called ")?;
+        let after = &trimmed[called + "called ".len()..];
+        let after_lower = after.to_lowercase();
+        let (sep, sep_len) = if let Some(i) = after_lower.find(" containing ") {
+            (" containing ", i)
+        } else if let Some(i) = after_lower.find(" with ") {
+            (" with ", i)
+        } else {
+            return None;
+        };
+        let name_raw = after[..sep_len].trim().trim_matches(['"', '\'']);
+        let content = after[sep_len + sep.len()..]
+            .trim()
+            .trim_matches(['"', '\''])
+            .trim_end_matches('.')
+            .to_string();
+        if name_raw.is_empty() || content.is_empty() {
+            return None;
+        }
+        let safe = std::path::Path::new(name_raw)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty() && !s.contains(".."))?;
+        Some((safe.to_string(), content))
+    }
+
     fn application_request(prompt: &str) -> Option<(String, String)> {
         let lower = prompt.to_ascii_lowercase();
         let verb = if lower.starts_with("open ") {
@@ -363,6 +424,17 @@ impl IntentEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn file_create_intent_is_file_management() {
+        let parsed = IntentEngine::default()
+            .parse_prompt("Create a file called hello.txt containing Hello CognyxOS")
+            .await;
+        assert_eq!(parsed.domain, IntentDomain::FileManagement);
+        assert!(parsed
+            .required_capabilities
+            .contains(&"filesystem.write".to_string()));
+    }
 
     #[tokio::test]
     async fn test_intent_engine_providers() {

@@ -1,4 +1,4 @@
-﻿/target
+/target
 **/*.rs.bk
 *.log
 .idea/
@@ -29,3 +29,16 @@ test-output/
 
 target-val/
 target-phase13/
+
+# Bare-metal OS build artifacts & disk images (regenerate via .\scripts\run-cognyx-os.ps1)
+target-*/
+kernel/target/
+system/boot/target/
+deploy/iso/*.img
+*.ppm
+cognyx-os-desktop-shot.png
+tmp_hello*
+
+# Unrelated local folders (never commit)
+esp32_robot/
+trading-geeks-dashboard/

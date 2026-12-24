@@ -17,6 +17,7 @@ tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 cognyx-proto = { workspace = true }
 cognyx-sdk = { workspace = true }
+cognyx-capability = { path = "../../runtime/capability" }
 
 [[bin]]
 name = "cognyx-service-process"

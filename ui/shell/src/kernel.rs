@@ -2,10 +2,10 @@ use crate::error::{ShellError, ShellResult};
 use crate::model::{AgentNode, TaskView};
 use async_trait::async_trait;
 use cognyx_agent_kernel::AgentKernelServer;
+use cognyx_intent::DeterministicIntentProvider;
 use cognyx_proto::cognyx::services::agent::v1::agent_kernel_service_server::AgentKernelService;
 use cognyx_proto::cognyx::services::agent::v1::{SubmitTaskRequest, TaskHandle};
 use cognyx_task_manager::TaskStatus;
-use dashmap::DashMap;
 use std::sync::{Arc, Mutex};
 use tonic::Request;
 
@@ -21,7 +21,7 @@ pub trait KernelClient: Send + Sync {
 }
 
 /// Production adapter. Reuses `AgentKernelServer` (does not duplicate it).
-/// The shell submits intents; it never executes OS actions itself.
+/// All prompts — including file-create — route through Kernel → Harness PlanExecution.
 pub struct AgentKernelAdapter {
     inner: Arc<AgentKernelServer>,
 }
@@ -39,6 +39,12 @@ impl AgentKernelAdapter {
         }
     }
 
+    pub fn from_config() -> Self {
+        Self {
+            inner: Arc::new(AgentKernelServer::from_config()),
+        }
+    }
+
     pub fn from_server(server: Arc<AgentKernelServer>) -> Self {
         Self { inner: server }
     }
@@ -46,6 +52,11 @@ impl AgentKernelAdapter {
     pub fn server(&self) -> Arc<AgentKernelServer> {
         Arc::clone(&self.inner)
     }
+}
+
+/// Detects structured file intents (shared with IntentEngine).
+pub fn parse_foundation_file_intent(prompt: &str) -> Option<(String, String)> {
+    DeterministicIntentProvider::parse_file_create_intent(prompt)
 }
 
 fn task_view(task: &cognyx_task_manager::AgentTask, prompt_fallback: Option<&str>) -> TaskView {
@@ -111,8 +122,6 @@ impl KernelClient for AgentKernelAdapter {
     }
 
     async fn inspect_agent(&self, agent_id: &str) -> ShellResult<AgentNode> {
-        // The kernel does not currently expose a separate agent tree service.
-        // Return an honest kernel node for the matching task, not a fabricated hierarchy.
         if let Some(task_id) = agent_id.strip_prefix("kernel-") {
             return self.agent_tree(task_id).await;
         }
@@ -134,25 +143,28 @@ impl KernelClient for AgentKernelAdapter {
     }
 
     async fn agent_tree(&self, task_id: &str) -> ShellResult<AgentNode> {
-        let task = self.inspect_task(task_id).await?;
+        let task = self
+            .inner
+            .task_manager
+            .get_task(task_id)
+            .map_err(|e| ShellError::NotFound(e.to_string()))?;
         Ok(AgentNode {
-            agent_id: format!("kernel-{}", task.task_id),
+            agent_id: format!("kernel-{task_id}"),
             role: "kernel".into(),
-            status: task.status,
-            runtime_id: task.runtime_id,
-            operation: Some(task.prompt),
+            status: task_view(&task, None).status,
+            runtime_id: task.assigned_runtime.clone(),
+            operation: Some(task.prompt.clone()),
             children: vec![],
         })
     }
 }
 
-/// TEST ONLY. Do not wire this into production `main.rs`.
 /// Records prompts and fabricates task/agent views. It does not execute
 /// capabilities and is not a stand-in for `AgentKernelServer`.
 pub struct RecordingKernel {
     pub submitted: Mutex<Vec<String>>,
-    tasks: DashMap<String, TaskView>,
-    agents: DashMap<String, AgentNode>,
+    tasks: dashmap::DashMap<String, TaskView>,
+    agents: dashmap::DashMap<String, AgentNode>,
     fail_next: Mutex<bool>,
 }
 
@@ -166,8 +178,8 @@ impl RecordingKernel {
     pub fn new() -> Self {
         Self {
             submitted: Mutex::new(Vec::new()),
-            tasks: DashMap::new(),
-            agents: DashMap::new(),
+            tasks: dashmap::DashMap::new(),
+            agents: dashmap::DashMap::new(),
             fail_next: Mutex::new(false),
         }
     }
@@ -228,7 +240,7 @@ impl KernelClient for RecordingKernel {
         self.tasks
             .get(task_id)
             .map(|t| t.clone())
-            .ok_or_else(|| crate::error::ShellError::NotFound(task_id.to_string()))
+            .ok_or_else(|| ShellError::NotFound(task_id.to_string()))
     }
 
     async fn inspect_agent(&self, agent_id: &str) -> ShellResult<AgentNode> {
@@ -242,7 +254,7 @@ impl KernelClient for RecordingKernel {
                 }
             }
         }
-        Err(crate::error::ShellError::NotFound(agent_id.to_string()))
+        Err(ShellError::NotFound(agent_id.to_string()))
     }
 
     async fn recover_task(&self, task_id: &str) -> ShellResult<TaskView> {
@@ -251,13 +263,45 @@ impl KernelClient for RecordingKernel {
             t.error = None;
             return Ok(t.clone());
         }
-        Err(crate::error::ShellError::NotFound(task_id.to_string()))
+        Err(ShellError::NotFound(task_id.to_string()))
     }
 
     async fn agent_tree(&self, task_id: &str) -> ShellResult<AgentNode> {
         self.agents
             .get(task_id)
             .map(|t| t.clone())
-            .ok_or_else(|| crate::error::ShellError::NotFound(task_id.to_string()))
+            .ok_or_else(|| ShellError::NotFound(task_id.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod foundation_parse_tests {
+    use super::parse_foundation_file_intent;
+
+    #[test]
+    fn parses_create_file_called_containing() {
+        let (path, content) = parse_foundation_file_intent(
+            "Create a file called hello.txt containing Hello CognyxOS",
+        )
+        .unwrap();
+        assert_eq!(path, "hello.txt");
+        assert_eq!(content, "Hello CognyxOS");
+    }
+
+    #[test]
+    fn parses_foundation_demo() {
+        let (path, content) = parse_foundation_file_intent("foundation demo").unwrap();
+        assert_eq!(path, "CognyxOS-Foundation-Demo.txt");
+        assert!(content.contains("Hello CognyxOS"));
+    }
+
+    #[test]
+    fn shell_kernel_does_not_call_foundation_write_verify() {
+        let source = include_str!("kernel.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or(source);
+        assert!(
+            !production.contains("foundation_write_verify"),
+            "shell production path must route file intents through kernel harness"
+        );
     }
 }

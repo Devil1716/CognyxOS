@@ -9,6 +9,9 @@ cognyx-gateway = { path = "../../runtime/agent/gateway" }
 cognyx-agent-core = { path = "../../runtime/agent/core" }
 cognyx-agent-runtime = { path = "../../runtime/agent/runtime" }
 cognyx-agent-kernel = { path = "../../runtime/agent/kernel" }
+cognyx-harness = { path = "../../runtime/agent/harness" }
+cognyx-environment = { path = "../../runtime/agent/environment" }
+cognyx-virtualization = { path = "../../runtime/virtualization" }
 cognyx-agent-memory = { path = "../../runtime/agent/memory" }
 cognyx-intent = { path = "../../runtime/agent/intent" }
 cognyx-planner = { path = "../../runtime/agent/planner" }
@@ -24,6 +27,9 @@ tokio = { workspace = true }
 tonic = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
+tempfile = "3.12"
+cognyx-agent-scheduler = { path = "../../runtime/agent/scheduler" }
+cognyx-task-manager = { path = "../../runtime/agent/task_manager" }
 
 [[test]]
 name = "e2e_phase5"
@@ -40,3 +46,23 @@ path = "tests/system_validation.rs"
 [[test]]
 name = "phase13"
 path = "tests/phase13.rs"
+
+[[test]]
+name = "harness_integration"
+path = "tests/harness_integration.rs"
+
+[[test]]
+name = "phase15"
+path = "tests/phase15.rs"
+
+[[test]]
+name = "phase15_5"
+path = "tests/phase15_5.rs"
+
+[[test]]
+name = "phase16"
+path = "tests/phase16.rs"
+
+[[test]]
+name = "phase17"
+path = "tests/phase17.rs"

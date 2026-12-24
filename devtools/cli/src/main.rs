@@ -88,6 +88,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("  browser list|open|navigate <url>");
         println!("  runtime capabilities <runtime>");
         println!("  plugin create|build|test|install|inspect|enable|disable|remove [name]");
+        println!("  harness session create <agent_id>");
+        println!("  harness inspect <session_id>");
+        println!("  harness approve <request_id>|deny <request_id>");
+        println!("  harness pending");
+        println!("  harness resume <session_id>");
         println!("  doctor");
         return Ok(());
     }
@@ -307,6 +312,223 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "runtime" if args.get(2).map(String::as_str) == Some("capabilities") => {
             println!("Runtime capability discovery is exposed by the Phase 4 CapabilityDiscoveryService schema; this kernel has no deployed discovery-service endpoint yet.");
+        }
+        "os" => {
+            use cognyx_agent_kernel::AgentKernelServer;
+            use cognyx_proto::cognyx::services::agent::v1::agent_kernel_service_server::AgentKernelService;
+            use cognyx_proto::cognyx::services::agent::v1::SubmitTaskRequest;
+            use cognyx_task_manager::TaskStatus;
+            use tonic::Request;
+
+            let goal = args[2.min(args.len())..].join(" ");
+            if goal.trim().is_empty() {
+                println!("Usage: cognyx os <goal...>");
+                println!("Example: cognyx os show memory usage and top running processes");
+                return Ok(());
+            }
+            let kernel = AgentKernelServer::from_config();
+            println!("Cognyx OS | model={}", kernel.model_label());
+            let resp = AgentKernelService::submit_task(
+                &kernel,
+                Request::new(SubmitTaskRequest {
+                    meta: None,
+                    cap: None,
+                    prompt: goal.clone(),
+                    priority: 1,
+                }),
+            )
+            .await
+            .map_err(|e| format!("submit_task failed: {e}"))?;
+            let task_id = resp.into_inner().task_id;
+            let start = std::time::Instant::now();
+            loop {
+                let task = kernel
+                    .task_manager
+                    .get_task(&task_id)
+                    .map_err(|e| format!("task lookup failed: {e}"))?;
+                match task.status {
+                    TaskStatus::Completed => {
+                        if let Some(rec) = kernel.goal_record(&task_id) {
+                            println!("routed_agent={}", rec.routed_agent);
+                            println!("capabilities={}", rec.tool_calls.join(", "));
+                        }
+                        println!("status=completed elapsed_ms={}", start.elapsed().as_millis());
+                        if let Some(ans) = task.result {
+                            println!("
+{ans}");
+                        }
+                        break;
+                    }
+                    TaskStatus::Failed(err) => {
+                        println!("status=failed error={err}");
+                        break;
+                    }
+                    TaskStatus::Cancelled => {
+                        println!("status=cancelled");
+                        break;
+                    }
+                    _ => {
+                        if start.elapsed().as_secs() > 120 {
+                            println!("status=timeout");
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    }
+                }
+            }
+        }
+        "harness" => {
+            use cognyx_execution::RuntimeRegistry;
+            use cognyx_gateway::CapabilityGateway;
+            use cognyx_harness::CognyxHarness;
+            use std::sync::Arc;
+
+            let data_dir = env::var("COGNYX_HARNESS_DATA")
+                .unwrap_or_else(|_| ".cognyx/harness".into());
+            let registry = Arc::new(RuntimeRegistry::new());
+            let gateway = Arc::new(CapabilityGateway::with_filesystem_root(
+                registry,
+                env::current_dir().unwrap_or_default(),
+            ));
+            let h = Arc::new(
+                CognyxHarness::open(&data_dir)?
+                    .with_gateway(gateway),
+            );
+            let api = h.api();
+            match args.get(2).map(String::as_str).unwrap_or("") {
+                "session" if args.get(3).map(String::as_str) == Some("create") => {
+                    let agent = args.get(4).map(String::as_str).unwrap_or("desktop-agent");
+                    let handle = api.create_session(agent)?;
+                    println!("session_id={}", handle.session_id);
+                }
+                "inspect" => {
+                    let sid = args.get(3).ok_or("usage: harness inspect <session_id>")?;
+                    let snap = api.observe_session(sid)?;
+                    println!("{}", serde_json::to_string_pretty(&snap)?);
+                }
+                "run" => {
+                    let agent = args.get(3).map(String::as_str).unwrap_or("filesystem-agent");
+                    let objective = args[4.min(args.len())..].join(" ");
+                    if objective.trim().is_empty() {
+                        return Err("usage: harness run <agent_id> <objective...>".into());
+                    }
+                    let resolved_cfg = cognyx_agent_core::ModelConfig::from_env_or_config();
+                    match &resolved_cfg {
+                        Some(cfg) => println!(
+                            "model provider={} model={} endpoint={}",
+                            cfg.provider, cfg.model, cfg.endpoint
+                        ),
+                        None => println!(
+                            "model provider=mock (configure config/system/model.toml or COGNYX_MODEL_PROVIDER)"
+                        ),
+                    }
+                    let resolved_model = cognyx_agent_core::provider_from_env_or_config()
+                        .map_err(|e| format!("model config error: {e}"))?;
+                    let session = h.create_session(agent);
+                    println!("session_id={} agent={agent}", session.session_id);
+                    let result = h
+                        .execute_agent_turn(&session.session_id, agent, &objective, resolved_model, {
+                            let caps = h
+                                .get_agent(agent)
+                                .map(|a| a.capabilities.clone())
+                                .unwrap_or_default();
+                            cognyx_agent_core::PermissionContext {
+                                user_id: "cli".into(),
+                                session_id: session.session_id.clone(),
+                                granted_capabilities: caps.into_iter().collect(),
+                                is_administrator: false,
+                            }
+                        })
+                        .await;
+                    for ev in h.trajectory_events(&session.session_id).unwrap_or_default() {
+                        let t = ev.event_type.as_str();
+                        if t.contains("model")
+                            || t.contains("tool")
+                            || t.contains("capability")
+                            || t.contains("approval")
+                            || t.contains("agent.loop")
+                            || t.contains("verification")
+                        {
+                            println!("[{t}] {}", ev.payload);
+                        }
+                    }
+                    println!(
+                        "success={} pending={:?} error={:?}",
+                        result.success, result.pending, result.error
+                    );
+                    if !result.success && result.pending.is_none() {
+                        std::process::exit(1);
+                    }
+                }
+                "model" => {
+                    match cognyx_agent_core::provider_from_env() {
+                        Ok(Some(p)) => {
+                            let cfg = cognyx_agent_core::ModelConfig::from_env().unwrap();
+                            println!("provider={} model={} endpoint={}", p.provider_name(), cfg.model, cfg.endpoint);
+                            let prompt = if args.len() > 3 { args[3..].join(" ") } else { "Say hello in one short sentence.".to_string() };
+                            let started = std::time::Instant::now();
+                            match p
+                                .generate(cognyx_agent_core::ModelRequest {
+                                    model_id: cfg.model.clone(),
+                                    prompt,
+                                    messages: None,
+                                    temperature: cfg.temperature,
+                                    max_tokens: cfg.max_tokens,
+                                })
+                                .await
+                            {
+                                Ok(r) => println!(
+                                    "response: {}\nfinish_reason={} tokens_used={} elapsed_ms={}",
+                                    r.text, r.finish_reason, r.tokens_used, started.elapsed().as_millis()
+                                ),
+                                Err(e) => {
+                                    eprintln!("model error: {e}");
+                                    std::process::exit(1);
+                                }
+                            }
+                        }
+                        Ok(None) => println!("No real model configured. Set COGNYX_MODEL_PROVIDER=ollama."),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                "approve" => {
+                    let rid = args.get(3).ok_or("usage: harness approve <action_id>")?;
+                    api.approve_pending_action(rid)?;
+                    println!("approved {rid}");
+                }
+                "deny" => {
+                    let rid = args.get(3).ok_or("usage: harness deny <action_id>")?;
+                    api.deny_pending_action(rid)?;
+                    println!("denied {rid}");
+                }
+                "pending" => {
+                    for p in api.list_pending_approvals() {
+                        println!(
+                            "{} capability={} session={} state={:?}",
+                            p.action_id, p.capability_id, p.session_id, p.approval_state
+                        );
+                    }
+                }
+                "resume" if args.get(3).map(String::as_str) == Some("action") => {
+                    let aid = args.get(4).ok_or("usage: harness resume action <action_id>")?;
+                    let result = api.resume_pending_action(aid).await?;
+                    println!(
+                        "resume action={aid} success={} pending={:?}",
+                        result.success, result.pending
+                    );
+                }
+                "resume" => {
+                    let sid = args.get(3).ok_or("usage: harness resume <session_id>")?;
+                    let session = api.resume_session(sid)?;
+                    println!("resumed {} state={:?}", session.session_id, session.state);
+                }
+                _ => {
+                    println!("Subcommands: session create <agent>, run <agent> <objective>, model [prompt], inspect <session>, approve/deny <request>, pending, resume <session>");
+                }
+            }
         }
         cmd => {
             println!("Command '{}' executed on CognyxOS runtime manager API", cmd);

@@ -39,6 +39,9 @@ members = [
     "runtime/manager",
     "devtools/cli",
     "runtime/agent/core",
+    "runtime/agent/foundation",
+    "runtime/agent/environment",
+    "runtime/agent/harness",
     "runtime/agent/intent",
     "runtime/agent/task_manager",
     "runtime/agent/planner",
@@ -93,6 +96,7 @@ cognyx-proto = { path = "proto/gen/rust" }
 cognyx-bus = { path = "services/bus" }
 cognyx-sdk = { path = "sdk/rust" }
 cognyx-agent-runtime = { path = "runtime/agent/runtime" }
+cognyx-agent-foundation = { path = "runtime/agent/foundation" }
 
 [profile.dev]
 opt-level = 1

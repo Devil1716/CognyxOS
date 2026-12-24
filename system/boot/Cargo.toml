@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "cognyx-boot-builder"
+version = "0.1.0"
+edition = "2021"
+description = "Builds BIOS and UEFI bootable disk images for Cognyx OS"
+
+[dependencies]
+bootloader = "0.11"

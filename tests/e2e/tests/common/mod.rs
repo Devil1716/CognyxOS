@@ -32,12 +32,38 @@ pub struct GuiHarness {
 
 impl GuiHarness {
     pub fn enable() {
+        Self::enable_for_test("default");
+    }
+
+    pub fn enable_for_test(test_id: &str) {
         std::env::set_var(gui_test::GUI_TEST_ENV, "1");
-        let document = gui_test::golden_document_path();
+        let document = if test_id == "default" {
+            gui_test::golden_document_path()
+        } else {
+            gui_test::test_document_path(test_id)
+        };
         std::env::set_var(
             gui_test::GUI_TEST_DOCUMENT_ENV,
             document.to_string_lossy().as_ref(),
         );
+    }
+
+    pub fn prepare_for_test(test_id: &str) -> Result<Self, String> {
+        Self::enable_for_test(test_id);
+        let workspace = gui_test::test_workspace();
+        std::fs::create_dir_all(&workspace).map_err(|error| error.to_string())?;
+        let document = if test_id == "default" {
+            gui_test::ensure_golden_document()?
+        } else {
+            gui_test::ensure_test_document(test_id)?
+        };
+        Ok(Self {
+            workspace,
+            document,
+            created_document: true,
+            owned: None,
+            snapshot: Vec::new(),
+        })
     }
 
     pub fn prepare() -> Result<Self, String> {
@@ -247,35 +273,13 @@ impl GuiHarness {
         gw: &CapabilityGateway,
         window_id: &str,
     ) -> Result<(), String> {
-        let focused = gw
-            .execute_capability(Self::request("window.focus", window_id, HashMap::new()))
-            .await;
-        if !focused.success {
-            return Err(format!(
-                "TEST_TARGET_UNSAFE: focus failed: {:?}",
-                focused.error
-            ));
+        // Delegates to CHR VerificationEngine; observable behavior unchanged.
+        let engine = cognyx_harness::VerificationEngine::new();
+        let ctx = Self::ctx();
+        match engine.verify_focus(gw, window_id, &ctx).await {
+            cognyx_harness::VerificationOutcome::Passed => Ok(()),
+            cognyx_harness::VerificationOutcome::Failed(msg) => Err(msg),
         }
-        let parsed: Value = serde_json::from_str(&focused.output).unwrap_or_default();
-        if parsed.get("focused").and_then(Value::as_bool) != Some(true) {
-            return Err(
-                "TEST_TARGET_UNSAFE: focus could not be verified for the owned window".into(),
-            );
-        }
-        let inspected = gw
-            .execute_capability(Self::request("window.inspect", window_id, HashMap::new()))
-            .await;
-        let inspect: Value = serde_json::from_str(&inspected.output).unwrap_or_default();
-        let title = inspect
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if gui_test::is_protected_title(title) || !gui_test::is_test_owned_title(title) {
-            return Err(format!(
-                "TEST_TARGET_UNSAFE: focused window title '{title}' is not the test document"
-            ));
-        }
-        Ok(())
     }
 
     pub async fn type_text(
@@ -394,9 +398,16 @@ impl GuiHarness {
     }
 
     pub async fn cleanup(&self, gw: &CapabilityGateway) -> Result<(), String> {
+        self.strict_cleanup(gw).await
+    }
+
+    /// Close only the recorded owned window and verify HWND is gone.
+    pub async fn strict_cleanup(&self, gw: &CapabilityGateway) -> Result<(), String> {
         let Some(owned) = &self.owned else {
-            println!("CLEANUP_REQUIRES_MANUAL_INTERVENTION: no owned window was recorded");
-            return Ok(());
+            return Err(
+                "CLEANUP_FAILED: no owned window was recorded — test must call discover_owned or claim_from_open"
+                    .into(),
+            );
         };
         let windows = Self::list_windows(gw).await?;
         let still_ours = windows.iter().find(|window| {
@@ -413,11 +424,10 @@ impl GuiHarness {
             .and_then(Value::as_str)
             .unwrap_or_default();
         if gui_test::is_protected_title(title) || !gui_test::is_test_owned_title(title) {
-            println!(
-                "CLEANUP_REQUIRES_MANUAL_INTERVENTION: owned hwnd {} title '{title}' is no longer a proven test document",
+            return Err(format!(
+                "CLEANUP_FAILED: owned hwnd {} title '{title}' is no longer a proven test document",
                 owned.window_id
-            );
-            return Ok(());
+            ));
         }
         if let Ok(secs) = std::env::var("COGNYX_GUI_TEST_HOLD_SECS") {
             if let Ok(n) = secs.parse::<u64>() {
@@ -425,21 +435,64 @@ impl GuiHarness {
                     println!(
                         "Holding owned Notepad for {n}s so you can inspect it (title='{title}')"
                     );
-                    tokio::time::sleep(Duration::from_secs(n)).await;
+                    tokio::time::sleep(Duration::from_millis(n * 1000)).await;
                 }
             }
         }
-        let _ = gw
+        let closed = gw
             .execute_capability(Self::request(
                 "window.close",
                 &owned.window_id,
                 HashMap::new(),
             ))
             .await;
-        if self.created_document {
-            let _ = std::fs::remove_file(&self.document);
+        if !closed.success {
+            return Err(format!(
+                "CLEANUP_FAILED: window.close failed for {}: {:?}",
+                owned.window_id, closed.error
+            ));
         }
-        Ok(())
+        for attempt in 0..20 {
+            let remaining = Self::list_windows(gw).await?;
+            if !remaining.iter().any(|w| {
+                w.get("window_id").and_then(Value::as_str) == Some(owned.window_id.as_str())
+            }) {
+                if self.created_document {
+                    let _ = std::fs::remove_file(&self.document);
+                }
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(250 + attempt * 50)).await;
+        }
+        Err(format!(
+            "CLEANUP_FAILED: window {} still visible after close",
+            owned.window_id
+        ))
+    }
+}
+
+/// Per-test GUI session wrapper — use `prepare` then always `finish` for cleanup.
+pub struct GuiTestSession {
+    pub test_id: String,
+    pub harness: GuiHarness,
+}
+
+impl GuiTestSession {
+    pub fn prepare(test_id: &str) -> Result<Self, String> {
+        Ok(Self {
+            test_id: test_id.to_string(),
+            harness: GuiHarness::prepare_for_test(test_id)?,
+        })
+    }
+
+    pub async fn finish(
+        self,
+        gw: &CapabilityGateway,
+        test_result: Result<(), String>,
+    ) -> Result<(), String> {
+        let cleanup = self.harness.strict_cleanup(gw).await;
+        test_result?;
+        cleanup
     }
 }
 

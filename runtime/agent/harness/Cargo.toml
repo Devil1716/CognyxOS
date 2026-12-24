@@ -1,0 +1,33 @@
+[package]
+name = "cognyx-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cognyx Harness Runtime (CHR) — agent execution orchestration"
+
+[dependencies]
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+async-trait = { workspace = true }
+uuid = { workspace = true }
+dashmap = { workspace = true }
+cognyx-agent-core = { path = "../core" }
+cognyx-agent-memory = { path = "../memory" }
+cognyx-agent-runtime = { path = "../runtime" }
+cognyx-agent-scheduler = { path = "../scheduler" }
+cognyx-task-manager = { path = "../task_manager" }
+cognyx-planner = { path = "../planner" }
+cognyx-gateway = { path = "../gateway" }
+cognyx-environment = { path = "../environment" }
+cognyx-capability = { path = "../../capability" }
+cognyx-execution = { path = "../../execution" }
+cognyx-resources = { path = "../../resources" }
+
+[dev-dependencies]
+tempfile = "3.12"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

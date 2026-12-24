@@ -93,6 +93,13 @@ impl ContextEngine {
             .or_default();
         history.push(record);
     }
+
+    pub fn get_task_history(&self, session_id: &str) -> Vec<TaskHistoryRecord> {
+        self.task_histories
+            .get(session_id)
+            .map(|e| e.value().clone())
+            .unwrap_or_default()
+    }
 }
 
 #[cfg(test)]

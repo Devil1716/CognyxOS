@@ -140,4 +140,15 @@ impl WindowsVmManager {
             .await
             .map_err(|e| e.to_string())
     }
+
+    pub async fn delete_windows_vm(&self, vm_id: &str) -> Result<(), String> {
+        self.backend
+            .delete_vm(vm_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn backend(&self) -> Arc<dyn VirtualizationBackend> {
+        Arc::clone(&self.backend)
+    }
 }

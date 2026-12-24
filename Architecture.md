@@ -62,6 +62,49 @@ CognyxOS implements a **seven-layered, message-passing, capability-secure** arch
 4. **Every state mutation** must be logged to the audit trail
 5. **Every subsystem** must implement the `ModuleLifecycle` interface
 
+### Agentic Control Plane (Cognyx Harness Runtime)
+
+Within Layers 2–3, NL task execution follows:
+
+```text
+Shell (Experience)
+  → Intent Engine
+  → Planner
+  → Cognyx Harness Runtime (Agent / Session / Turn / Step / Trajectory)
+  → ToolRuntime
+  → Capability Gateway + PermissionEngine
+  → Providers (Windows / Linux / …)
+  → Real OS
+```
+
+See [docs/cognyx-harness-runtime.md](docs/cognyx-harness-runtime.md). The Harness
+orchestrates execution; it never bypasses Intent, Planner, Gateway, or Providers.
+
+**Phase 14.5:** Plan execution remains the production default. AgentLoop (`ExecutionStrategy::Agent`)
+uses `ModelProvider` + `DecisionParser` + context budgeting. Shell file-create intents route
+through Kernel PlanExecution (no direct foundation shortcut).
+
+**Phase 16 — Execution Environments:** CognyxOS treats operating systems as controllable
+*Environments* beneath the Capability Gateway. The flow becomes:
+
+```text
+Planner → Capability Gateway → Environment Manager → Environment (Windows/Linux/Android)
+                                                      → Providers → OS
+```
+
+- **WindowsEnvironment** (implemented): wraps Phase 13.5/15 GUI harness + scoped test workspace.
+  Isolation backend: `HostControlledTestHarness` — **not VM-isolated**.
+- **LinuxEnvironment / AndroidEnvironment**: interface placeholders only.
+- Environments have explicit lifecycle: `CREATED → STARTING → RUNNING → STOPPING → STOPPED`.
+- `execute()` fails closed when not `RUNNING`.
+- File transfer is path-validated and scoped to the environment workspace.
+- See `docs/phase-16.md` and crate `runtime/agent/environment/`.
+
+**Phase 17 — Real Windows VM:** `WindowsEnvironment` can use `WindowsVmDriver` over
+`HyperVBackend` (when `Get-VM` is available) or `MockBackend` (tests). Host-controlled
+backend remains the default for Phase 13.5/16 GUI regression. Session metadata binds
+`environment_id` into ToolCalls. See `docs/phase-17.md`.
+
 ---
 
 ## Layered Architecture

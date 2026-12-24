@@ -12,11 +12,18 @@ fn main() -> eframe::Result {
         )
         .init();
 
+    let args: Vec<String> = std::env::args().collect();
+    let initial_goal = args
+        .iter()
+        .position(|a| a == "--goal")
+        .map(|idx| args[idx + 1..].join(" "))
+        .filter(|s| !s.trim().is_empty());
+
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let host_id = native_host_runtime_id();
     let (shell, workspace_id) = runtime
         .block_on(async {
-            let kernel = Arc::new(AgentKernelAdapter::new());
+            let kernel = Arc::new(AgentKernelAdapter::from_config());
             let registry = Arc::clone(&kernel.server().registry);
             let workspace = Arc::new(WorkspaceManager::new(registry));
             workspace.attach_dedicated_host_filesystem(host_id)?;
@@ -29,5 +36,5 @@ fn main() -> eframe::Result {
         })
         .expect("shell bootstrap");
 
-    gui::run(runtime, shell, host_id.to_string(), workspace_id)
+    gui::run(runtime, shell, host_id.to_string(), workspace_id, initial_goal)
 }

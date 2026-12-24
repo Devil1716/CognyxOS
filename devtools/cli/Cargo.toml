@@ -21,6 +21,13 @@ cognyx-capability = { path = "../../runtime/capability" }
 cognyx-sdk = { workspace = true }
 cognyx-plugin = { path = "../../runtime/plugin" }
 cognyx-hardening = { path = "../../system/hardening" }
+cognyx-harness = { path = "../../runtime/agent/harness" }
+cognyx-agent-kernel = { path = "../../runtime/agent/kernel" }
+cognyx-task-manager = { path = "../../runtime/agent/task_manager" }
+cognyx-agent-core = { path = "../../runtime/agent/core" }
+cognyx-execution = { path = "../../runtime/execution" }
+cognyx-gateway = { path = "../../runtime/agent/gateway" }
+serde_json = { workspace = true }
 
 [[bin]]
 name = "cognyx"
